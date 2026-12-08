@@ -1,5 +1,4 @@
 // 800x600 at 60 Hz. The 384x256 Specialist image is doubled on both axes.
-#include <string.h>
 #include <stdlib.h>
 
 #include "graphics.h"
@@ -7,7 +6,6 @@
 
 #include "dvi.h"
 #include "dvi_timing.h"
-#include "tmds_encode.h"
 #include "common_dvi_pin_configs.h"
 
 #include "hardware/clocks.h"
@@ -123,24 +121,8 @@ static uint16_t fb_stride = PICTURE_W;   // физ. шаг строки; по у
 static int pic_shift_x = 0;
 static int pic_shift_y = 0;
 
-// Строка индексов палитры, которую получает кодировщик: вся ширина кадра,
-// поля заполнены цветом рамки, в середину копируется строка буфера.
-static uint8_t __attribute__((aligned(4))) line_buf[DVI_FRAME_WIDTH];
-
 // Полностью пустая строка в уже закодированном виде — для полей сверху и снизу
-static uint32_t __attribute__((aligned(4))) blank_tmds[TMDS_WORDS];
-
-#ifdef PICO_RP2040
-/*
- * tmds_palette_encode_loop_x/y is unrolled for 80 input pixels per
- * iteration. n_pix must be a multiple of 80.
- */
-static uint32_t* blank_tmds_buffers[DVI_N_TMDS_BUFFERS];
-static uint8_t blank_tmds_count = 0;
-#endif
-
-// Символы TMDS для 64 цветов: шесть слов на цвет (две полярности x три канала)
-static uint32_t __attribute__((aligned(4))) tmds_palette[64 * 6];
+static uint32_t blank_tmds[TMDS_WORDS];
 
 // PicoDVI's word per doubled pixel encodes two nearby levels with zero
 // aggregate running disparity. Every RGB222 level can be selected directly.
@@ -164,15 +146,25 @@ static uint32_t doubled_rgb222[64][3];
  */
 static uint16_t menu_text_cells[MENU_TEXT_COLS * MENU_TEXT_ROWS];
 
-/*
- * For each 8-bit text attribute and each pair of glyph bits, store two
- * ready RGB222 pixels. Four uint16_t writes produce one 8-pixel cell.
- */
-static uint16_t menu_text_pair_lut[256][4];
+#define MENU_TMDS_ZERO_STATE 4u
+#define MENU_TMDS_STATE_SHIFT 28u
+#define MENU_TMDS_BORDER_WORDS \
+    ((DVI_FRAME_WIDTH - MENU_TEXT_COLS * MENU_TEXT_CELL_W) / (2 * DVI_SYMBOLS_PER_WORD))
 
-#ifdef PICO_RP2040
-static uint8_t menu_font_8x8_sram[256 * 8];
-#endif
+_Static_assert(DVI_SYMBOLS_PER_WORD == 2, "OSD packs two TMDS symbols per word");
+
+typedef struct {
+    uint32_t first;
+    uint32_t second;
+} menu_tmds_step_t;
+
+// Four-pixel TMDS transitions as in the pico-mm PIO HDMI MODE 1 encoder.
+// A four-pixel transition for each background/foreground component pair,
+// incoming disparity (-8..8 in steps of two) and four glyph bits.
+typedef menu_tmds_step_t menu_tmds_table_t[9][16];
+static menu_tmds_table_t menu_tmds_steps[16];
+static const menu_tmds_table_t* menu_tmds_attr[3][256];
+static uint8_t menu_font_rows[8][256];
 
 static inline uint8_t menu_color_index(uint8_t color)
 {
@@ -210,19 +202,57 @@ static const uint8_t menu_text_rgb222[16] = {
     0x35, 0x37, 0x3d, 0x3f
 };
 
-static void menu_text_build_pair_lut(void)
+// Used only to build the transition tables before starting scanout.
+static uint32_t menu_tmds_symbol(uint8_t pixel, int* disparity)
 {
-    for (unsigned attr = 0; attr < 256; ++attr) {
-        const uint8_t fg = menu_text_rgb222[attr & 0x0fu];
-        const uint8_t bg = menu_text_rgb222[attr >> 4];
+    const unsigned ones = __builtin_popcount((unsigned)pixel);
+    const bool xnor = ones > 4 || (ones == 4 && !(pixel & 1u));
+    uint32_t q = pixel & 1u;
+    for (unsigned bit = 1; bit < 8; ++bit)
+        q |= (((q >> (bit - 1)) ^ (pixel >> bit) ^ xnor) & 1u) << bit;
 
-        for (unsigned pair = 0; pair < 4; ++pair) {
-            const uint8_t p0 = (pair & 1u) ? fg : bg;
-            const uint8_t p1 = (pair & 2u) ? fg : bg;
-            menu_text_pair_lut[attr][pair] =
-                (uint16_t)p0 | ((uint16_t)p1 << 8);
+    const int balance = 2 * __builtin_popcount(q) - 8;
+    uint32_t symbol = q | (xnor ? 0u : 0x100u);
+    const bool invert = (*disparity == 0 || balance == 0)
+                      ? xnor
+                      : (*disparity > 0) == (balance > 0);
+    if (invert)
+        symbol ^= 0x2ffu;
+    *disparity += 2 * __builtin_popcount(symbol) - 10;
+    return symbol;
+}
+
+static void menu_text_build_tmds_tables(void)
+{
+    for (unsigned pair = 0; pair < 16; ++pair) {
+        const uint8_t levels[2] = {(pair & 3u) * 85u, (pair >> 2) * 85u};
+        for (unsigned state = 0; state < 9; ++state) {
+            for (unsigned mask = 0; mask < 16; ++mask) {
+                int disparity = 2 * (int)state - 8;
+                uint32_t symbols[4];
+                for (unsigned x = 0; x < 4; ++x)
+                    symbols[x] = menu_tmds_symbol(levels[(mask >> x) & 1u], &disparity);
+                const unsigned next_state = (unsigned)(disparity + 8) / 2;
+                // The PIO consumes only the low 20 bits of each word.
+                menu_tmds_steps[pair][state][mask] = (menu_tmds_step_t){
+                    symbols[0] | (symbols[1] << 10) | (next_state << MENU_TMDS_STATE_SHIFT),
+                    symbols[2] | (symbols[3] << 10)
+                };
+            }
         }
     }
+
+    for (unsigned lane = 0; lane < 3; ++lane) {
+        for (unsigned attr = 0; attr < 256; ++attr) {
+            const unsigned bg = (menu_text_rgb222[attr >> 4] >> (2 * lane)) & 3u;
+            const unsigned fg = (menu_text_rgb222[attr & 15u] >> (2 * lane)) & 3u;
+            menu_tmds_attr[lane][attr] = &menu_tmds_steps[bg | (fg << 2)];
+        }
+    }
+
+    for (unsigned row = 0; row < 8; ++row)
+        for (unsigned ch = 0; ch < 256; ++ch)
+            menu_font_rows[row][ch] = font_8x8[ch * 8 + row];
 }
 
 static inline void menu_text_put_cell(
@@ -251,71 +281,6 @@ void menu_text_clear_for_mode(void)
 }
 
 
-// ---------------------------------------------------------------------------
-//  Локальные операции с памятью для видеотракта.
-//
-//  Не вызывают libc из flash. Для выровненных буферов работают 32-битными
-//  словами; хвост обрабатывается побайтно.
-// ---------------------------------------------------------------------------
-
-static inline __attribute__((always_inline))
-void video_fill_u8(uint8_t* dst, uint8_t value, size_t count)
-{
-    while (count && ((uintptr_t)dst & 3u)) {
-        *dst++ = value;
-        --count;
-    }
-
-    const uint32_t word = (uint32_t)value * 0x01010101u;
-    uint32_t* dst32 = (uint32_t*)dst;
-
-    while (count >= 16) {
-        dst32[0] = word;
-        dst32[1] = word;
-        dst32[2] = word;
-        dst32[3] = word;
-        dst32 += 4;
-        count -= 16;
-    }
-    while (count >= 4) {
-        *dst32++ = word;
-        count -= 4;
-    }
-
-    dst = (uint8_t*)dst32;
-    while (count--)
-        *dst++ = value;
-}
-
-static inline __attribute__((always_inline))
-void video_copy_u8(uint8_t* dst, const uint8_t* src, size_t count)
-{
-    if ((((uintptr_t)dst | (uintptr_t)src) & 3u) == 0u) {
-        uint32_t* dst32 = (uint32_t*)dst;
-        const uint32_t* src32 = (const uint32_t*)src;
-
-        while (count >= 16) {
-            dst32[0] = src32[0];
-            dst32[1] = src32[1];
-            dst32[2] = src32[2];
-            dst32[3] = src32[3];
-            dst32 += 4;
-            src32 += 4;
-            count -= 16;
-        }
-        while (count >= 4) {
-            *dst32++ = *src32++;
-            count -= 4;
-        }
-
-        dst = (uint8_t*)dst32;
-        src = (const uint8_t*)src32;
-    }
-
-    while (count--)
-        *dst++ = *src++;
-}
-
 static inline __attribute__((always_inline))
 void video_copy_u32(uint32_t* dst, const uint32_t* src, size_t count)
 {
@@ -332,61 +297,59 @@ void video_copy_u32(uint32_t* dst, const uint32_t* src, size_t count)
         *dst++ = *src++;
 }
 
-static void __not_in_flash_func(render_menu_text_dvi_line)(
-        uint8_t* output, unsigned logical_y)
+static void __not_in_flash_func(encode_menu_text_line)(
+        uint32_t* tmds, unsigned logical_y)
 {
     const unsigned row = logical_y >> 3;
-    const unsigned glyph_line = logical_y & 7u;
-
     if (row >= MENU_TEXT_ROWS) {
-        video_fill_u8(output, 0, DVI_FRAME_WIDTH);
+        video_copy_u32(tmds, blank_tmds, TMDS_WORDS);
         return;
     }
 
-    const uint16_t* cells =
-        &menu_text_cells[row * MENU_TEXT_COLS];
-#ifdef PICO_RP2040
-    const uint8_t* font = menu_font_8x8_sram;
-#else
-    const uint8_t* font = font_8x8;
-#endif
-    uint16_t* dst = (uint16_t*)(output + (DVI_FRAME_WIDTH - MENU_TEXT_COLS * 8) / 2);
-
+    // Snapshot character and attribute together for all three channels.
+    const uint16_t* cells = &menu_text_cells[row * MENU_TEXT_COLS];
+    const uint8_t* font = menu_font_rows[logical_y & 7u];
+    uint16_t glyphs[MENU_TEXT_COLS];
     for (unsigned x = 0; x < MENU_TEXT_COLS; ++x) {
         const uint16_t cell = cells[x];
-        uint8_t glyph =
-            font[((uint8_t)cell << 3) + glyph_line];
-        const uint16_t* pairs =
-            menu_text_pair_lut[(uint8_t)(cell >> 8)];
+        glyphs[x] = (cell & 0xff00u) | font[(uint8_t)cell];
+    }
 
-        *dst++ = pairs[glyph & 3u];
-        glyph >>= 2;
-        *dst++ = pairs[glyph & 3u];
-        glyph >>= 2;
-        *dst++ = pairs[glyph & 3u];
-        glyph >>= 2;
-        *dst++ = pairs[glyph & 3u];
+    for (unsigned lane = 0; lane < 3; ++lane) {
+        const menu_tmds_table_t* const* attrs = menu_tmds_attr[lane];
+        uint32_t* dst = tmds + lane * DWORDS_PER_PLANE;
+        video_copy_u32(dst, blank_tmds, MENU_TMDS_BORDER_WORDS);
+        dst += MENU_TMDS_BORDER_WORDS;
+
+        // Each black border word has zero net disparity.
+        unsigned state = MENU_TMDS_ZERO_STATE;
+        for (unsigned x = 0; x < MENU_TEXT_COLS; ++x) {
+            const uint16_t glyph = glyphs[x];
+            const menu_tmds_table_t* table = attrs[glyph >> 8];
+            const menu_tmds_step_t low = (*table)[state][glyph & 15u];
+            dst[0] = low.first;
+            dst[1] = low.second;
+            const menu_tmds_step_t high = (*table)[low.first >> MENU_TMDS_STATE_SHIFT][(glyph >> 4) & 15u];
+            dst[2] = high.first;
+            dst[3] = high.second;
+            dst += 4;
+            state = high.first >> MENU_TMDS_STATE_SHIFT;
+        }
+
+        video_copy_u32(dst, blank_tmds, MENU_TMDS_BORDER_WORDS);
     }
 }
 
-// ---------------------------------------------------------------------------
-//  Палитра
-// ---------------------------------------------------------------------------
-
-static void build_palette(void) {
-    // Два бита на канал: 0, 85, 170, 255
-    static const uint8_t lvl[4] = {0, 85, 170, 255};
-    uint32_t pal24[64];
+static void build_doubled_palette(void)
+{
     for (unsigned c = 0; c < 64; ++c) {
-        const uint8_t r = (c >> 4) & 0x03;
-        const uint8_t g = (c >> 2) & 0x03;
-        const uint8_t b = (c >> 0) & 0x03;
-        pal24[c] = ((uint32_t)lvl[r] << 16) | ((uint32_t)lvl[g] << 8) | lvl[b];
+        const uint8_t r = (c >> 4) & 3u;
+        const uint8_t g = (c >> 2) & 3u;
+        const uint8_t b = c & 3u;
         doubled_rgb222[c][0] = doubled_symbol_table[b * 21];
         doubled_rgb222[c][1] = doubled_symbol_table[g * 21];
         doubled_rgb222[c][2] = doubled_symbol_table[r * 21];
     }
-    tmds_setup_palette24_symbols(pal24, tmds_palette, 64);
 }
 
 static void build_blank_line(void) {
@@ -427,26 +390,6 @@ static void __not_in_flash_func(encode_orion_line)(
 //  Цикл кодирования. Занимает ядро целиком.
 // ---------------------------------------------------------------------------
 
-static inline __attribute__((always_inline))
-void copy_words(uint32_t *dst, const uint32_t *src, size_t n)
-{
-    video_copy_u32(dst, src, n);
-}
-
-#ifdef PICO_RP2040
-static inline __attribute__((always_inline))
-void ensure_blank_tmds_buffer(uint32_t* tmdsbuf)
-{
-    for (unsigned i = 0; i < blank_tmds_count; ++i)
-        if (blank_tmds_buffers[i] == tmdsbuf)
-            return;
-
-    copy_words(tmdsbuf, blank_tmds, TMDS_WORDS);
-    if (blank_tmds_count < DVI_N_TMDS_BUFFERS)
-        blank_tmds_buffers[blank_tmds_count++] = tmdsbuf;
-}
-#endif
-
 void __not_in_flash_func(hdmi_dvi_core_loop)(void) {
     // DMA_IRQ_0 берётся именно здесь, на ядре 1: обработчики прерываний
     // в RP2xxx свои у каждого ядра. Драйвер VGA в этой сборке не линкуется,
@@ -457,38 +400,15 @@ void __not_in_flash_func(hdmi_dvi_core_loop)(void) {
     uint32_t *tmdsbuf = NULL;
     while (true) {
         for (int y = 0; y < DVI_FRAME_HEIGHT; ++y) {
-#ifdef PICO_RP2040
-            static bool previousText = false;
-            const bool text = menu_video_mode == GRAPHICS_VIDEO_TEXT;
-            if (text && !previousText)
-                blank_tmds_count = 0;
-            previousText = text;
-#else
-            const bool text = menu_video_mode == GRAPHICS_VIDEO_TEXT;
-#endif
-            const int border_y = (DVI_FRAME_HEIGHT - (int)fb_h) / 2;
-            const int src = y - border_y - pic_shift_y;
-
             queue_remove_blocking_u32(&dvi0.q_tmds_free, &tmdsbuf);
-
-            if (text) {
-                render_menu_text_dvi_line(line_buf, (unsigned)y);
-#ifdef PICO_RP2040
-                ensure_blank_tmds_buffer(tmdsbuf);
-                tmds_encode_palette_data_span(
-                    (const uint32_t*)(line_buf + 80),
-                    tmds_palette, tmdsbuf,
-                    DVI_FRAME_WIDTH, 80, 640, 6);
-#else
-                tmds_encode_palette_data(
-                    (const uint32_t*)line_buf, tmds_palette,
-                    tmdsbuf, DVI_FRAME_WIDTH, 6);
-#endif
-                queue_add_blocking_u32(
-                    &dvi0.q_tmds_valid, &tmdsbuf);
+            if (menu_video_mode == GRAPHICS_VIDEO_TEXT) {
+                encode_menu_text_line(tmdsbuf, (unsigned)y);
+                queue_add_blocking_u32(&dvi0.q_tmds_valid, &tmdsbuf);
                 continue;
             }
 
+            const int border_y = (DVI_FRAME_HEIGHT - (int)fb_h) / 2;
+            const int src = y - border_y - pic_shift_y;
             const uint8_t* from = NULL;
             if (src >= 0 && src < (int)fb_h) {
 #ifdef ORION_SCANLINES
@@ -499,7 +419,7 @@ void __not_in_flash_func(hdmi_dvi_core_loop)(void) {
 #endif
             }
             if (!from) {
-                copy_words(tmdsbuf, blank_tmds, TMDS_WORDS);
+                video_copy_u32(tmdsbuf, blank_tmds, TMDS_WORDS);
             } else {
                 encode_orion_line(from, tmdsbuf);
             }
@@ -548,14 +468,10 @@ static void __attribute__((noreturn)) hdmi_dvi_halt(int blinks) {
 
 void graphics_init(void) {
     DVI_VERTICAL_REPEAT = 2;
-#ifdef PICO_RP2040
-    video_copy_u8(menu_font_8x8_sram, font_8x8,
-                  sizeof(menu_font_8x8_sram));
-#endif
-    menu_text_build_pair_lut();
+    menu_text_build_tmds_tables();
     menu_text_clear_for_mode();
 
-    build_palette();
+    build_doubled_palette();
     build_blank_line();
 
     // Шесть каналов DMA: по два на каждую из трёх линий TMDS
