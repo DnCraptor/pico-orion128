@@ -7,11 +7,14 @@
 #define TEXTMODE_COLS 80
 #define TEXTMODE_ROWS 30
 
-// Режим 800x600 около 60 Гц. Кадровый буфер выводится с удвоением строк
-// средствами libdvi (DVI_VERTICAL_REPEAT = 2), поэтому кодируется 300 строк,
-// а на экран уходит 600.
+// Высота — число кодируемых строк. libdvi выводит каждую строку дважды.
+#ifdef ORION_DVI_640
+#define DVI_FRAME_WIDTH   640
+#define DVI_FRAME_HEIGHT  240
+#else
 #define DVI_FRAME_WIDTH   800
 #define DVI_FRAME_HEIGHT  300
+#endif
 
 static inline void graphics_set_flashmode(bool flash_line, bool flash_frame) {
     (void)flash_line; (void)flash_frame;

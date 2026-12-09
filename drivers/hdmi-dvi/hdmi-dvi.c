@@ -1,4 +1,4 @@
-// 800x600 at 60 Hz. The 384x256 Specialist image is doubled on both axes.
+// 800x600 or 640x480 at 60 Hz, with vertical line doubling.
 #include <stdlib.h>
 
 #include "graphics.h"
@@ -133,12 +133,12 @@ static const uint32_t doubled_symbol_table[] = {
 };
 static uint32_t doubled_rgb222[64][3];
 
-#ifdef PICO_RP2040
+#if defined(PICO_RP2040) || defined(ORION_DVI_640)
 #define MENU_TEXT_COLS 80
 #else
 #define MENU_TEXT_COLS 100
 #endif
-#define MENU_TEXT_ROWS 37
+#define MENU_TEXT_ROWS (DVI_FRAME_HEIGHT / 8)
 #define MENU_TEXT_CELL_W 8
 #define MENU_TEXT_CELL_H 16
 #define MENU_TEXT_TRANSPARENT_ATTR 0xeeu
@@ -359,13 +359,25 @@ static void build_blank_line(void) {
         blank_tmds[word] = doubled_rgb222[0][0];
 }
 
+static inline int picture_extent(int size)
+{
+#ifdef ORION_DVI_640
+    // Keep the same scale on both axes: 384x256 becomes 320x213
+    // before pixel and line doubling.
+    return size * 5 / 6;
+#else
+    return size;
+#endif
+}
+
 static void __not_in_flash_func(encode_orion_line)(
         const uint8_t* pixels, uint32_t* tmds)
 {
-    const int left = (DWORDS_PER_PLANE - (int)fb_w) / 2 + pic_shift_x;
+    const int width = picture_extent(fb_w);
+    const int left = (DWORDS_PER_PLANE - width) / 2 + pic_shift_x;
     const int start = left < 0 ? -left : 0;
     const int first = left < 0 ? 0 : left > DWORDS_PER_PLANE ? DWORDS_PER_PLANE : left;
-    const int right = left + fb_w;
+    const int right = left + width;
     const int end = right < DWORDS_PER_PLANE ? right : DWORDS_PER_PLANE;
     const uint32_t black = doubled_rgb222[0][0];
 
@@ -375,11 +387,23 @@ static void __not_in_flash_func(encode_orion_line)(
         tmds[x + DWORDS_PER_PLANE] = black;
         tmds[x + 2 * DWORDS_PER_PLANE] = black;
     }
-    for (int pixel = start; x < end; ++x, ++pixel) {
+    int pixel = start;
+#ifdef ORION_DVI_640
+    // Sample interval centres and carry the phase from the clipped start.
+    pixel += (start + 3) / 5;
+    unsigned phase = (unsigned)(start + 3) % 5u;
+#endif
+    for (; x < end; ++x, ++pixel) {
         const uint32_t* rgb = doubled_rgb222[pixels[pixel]];
         tmds[x] = rgb[0];
         tmds[x + DWORDS_PER_PLANE] = rgb[1];
         tmds[x + 2 * DWORDS_PER_PLANE] = rgb[2];
+#ifdef ORION_DVI_640
+        if (++phase == 5u) {
+            phase = 0;
+            ++pixel;
+        }
+#endif
     }
     for (; x < DWORDS_PER_PLANE; ++x) {
         tmds[x] = black;
@@ -409,15 +433,21 @@ void __not_in_flash_func(hdmi_dvi_core_loop)(void) {
                 continue;
             }
 
-            const int border_y = (DVI_FRAME_HEIGHT - (int)fb_h) / 2;
+            const int height = picture_extent(fb_h);
+            const int border_y = (DVI_FRAME_HEIGHT - height) / 2;
             const int src = y - border_y - pic_shift_y;
             const uint8_t* from = NULL;
-            if (src >= 0 && src < (int)fb_h) {
+            if (src >= 0 && src < height) {
+#ifdef ORION_DVI_640
+                const unsigned source_row = ((unsigned)src * 6u + 3u) / 5u;
+#else
+                const unsigned source_row = (unsigned)src;
+#endif
 #ifdef ORION_SCANLINES
-                from = graphics_read_scanline((unsigned)src);
+                from = graphics_read_scanline(source_row);
 #else
                 if (fb_data)
-                    from = fb_data + (size_t)src * fb_stride;
+                    from = fb_data + (size_t)source_row * fb_stride;
 #endif
             }
             if (!from) {
@@ -503,7 +533,9 @@ void graphics_init(void) {
     if (mem_got < DVI_N_TMDS_BUFFERS)
         hdmi_dvi_halt(3);
 
-#ifdef ORION_DVI_ONLY
+#ifdef ORION_DVI_640
+    dvi0.timing = &dvi_timing_640x480p_60hz;
+#elif defined(ORION_DVI_ONLY)
     dvi0.timing = &dvi_timing_800x600p_60hz_dmt;
 #else
     dvi0.timing = &dvi_timing_800x600p_60hz;
