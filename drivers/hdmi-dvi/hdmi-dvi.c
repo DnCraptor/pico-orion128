@@ -24,6 +24,7 @@ extern uint8_t DVI_VERTICAL_REPEAT;
 
 static struct dvi_inst dvi0;
 
+#if defined(PICO_RP2350) && !defined(ORION_DVI_ONLY)
 #define HDMI_AUDIO_INPUT_RATE 50000
 #define HDMI_AUDIO_RATE 48000
 #define HDMI_AUDIO_BUFFER_SIZE 256
@@ -109,6 +110,7 @@ void __not_in_flash_func(hdmi_dvi_push_audio_sample)(
     hdmi_resampler_prev_left = left;
     hdmi_resampler_prev_right = right;
 }
+#endif
 
 // Кадровый буфер эмулятора. Ставится из graphics_set_buffer().
 static uint8_t *fb_data = NULL;
@@ -501,7 +503,11 @@ void graphics_init(void) {
     if (mem_got < DVI_N_TMDS_BUFFERS)
         hdmi_dvi_halt(3);
 
+#ifdef ORION_DVI_ONLY
+    dvi0.timing = &dvi_timing_800x600p_60hz_dmt;
+#else
     dvi0.timing = &dvi_timing_800x600p_60hz;
+#endif
     dvi0.ser_cfg = DVI_DEFAULT_SERIAL_CONFIG;
 #if defined(ZERO2)
     // RP2350-PiZero: разъём HDMI разведён на GPIO 32..38, а PIO по умолчанию
@@ -511,7 +517,7 @@ void graphics_init(void) {
 #endif
     dvi_init(&dvi0, next_striped_spin_lock_num(), next_striped_spin_lock_num());
 
-#if defined(PICO_RP2350)
+#if defined(PICO_RP2350) && !defined(ORION_DVI_ONLY)
     // HDMI audio, как в PICO-BK для 800x600@60. Пиксельная частота
     // этого режима 40 МГц; N=6144 и CTS=40000 дают ровно 48 кГц.
     dvi_audio_sample_buffer_set(

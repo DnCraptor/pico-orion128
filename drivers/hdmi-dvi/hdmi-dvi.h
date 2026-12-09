@@ -7,7 +7,7 @@
 #define TEXTMODE_COLS 80
 #define TEXTMODE_ROWS 30
 
-// Режим VESA DMT 800x600@60. Кадровый буфер выводится с удвоением строк
+// Режим 800x600 около 60 Гц. Кадровый буфер выводится с удвоением строк
 // средствами libdvi (DVI_VERTICAL_REPEAT = 2), поэтому кодируется 300 строк,
 // а на экран уходит 600.
 #define DVI_FRAME_WIDTH   800
@@ -23,8 +23,10 @@ static inline void graphics_set_bgcolor(uint32_t color888) {
 // Цикл кодирования строк. Занимает ядро целиком и не возвращается.
 void hdmi_dvi_core_loop(void);
 
+#if defined(PICO_RP2350) && !defined(ORION_DVI_ONLY)
 // Передать один стереоотсчёт 16+16 бит в HDMI audio ring.
 // До инициализации DVI отсчёт безопасно отбрасывается.
 void hdmi_dvi_push_audio_sample(int16_t left, int16_t right);
+#endif
 
 #endif // HDMI_DVI_H

@@ -588,7 +588,7 @@ static bool __not_in_flash_func(audioTimerCb)(repeating_timer_t*)
         s_audioLast = s_audioRing[s_audioRead];
         s_audioRead = (s_audioRead + 1) & c_audioRingMask;
     }
-    #if defined(HDMI_DVI) && defined(PICO_RP2350)
+    #if defined(HDMI_DVI) && defined(PICO_RP2350) && !defined(ORION_DVI_ONLY)
     hdmi_dvi_push_audio_sample(
         int16_t(s_audioLast & 0xffffu),
         int16_t(s_audioLast >> 16));

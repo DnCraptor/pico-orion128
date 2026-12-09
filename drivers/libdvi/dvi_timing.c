@@ -47,7 +47,7 @@ const struct dvi_timing __dvi_const(dvi_timing_720x480p_60hz) = {
 	.bit_clk_khz       = 270000
 };
 
-// SVGA -- completely by-the-book but requires 400 MHz clk_sys
+// Legacy SVGA timing used by the HDMI build.
 const struct dvi_timing __dvi_const(dvi_timing_800x600p_60hz) = {
 	.h_sync_polarity   = false,
 	.h_front_porch     = 44,
@@ -56,6 +56,23 @@ const struct dvi_timing __dvi_const(dvi_timing_800x600p_60hz) = {
 	.h_active_pixels   = 800,
 
 	.v_sync_polarity   = false,
+	.v_front_porch     = 1,
+	.v_sync_width      = 4,
+	.v_back_porch      = 23,
+	.v_active_lines    = 600,
+
+	.bit_clk_khz       = 400000
+};
+
+// VESA DMT 0x09, 800x600p at 60.317 Hz with a 40 MHz pixel clock.
+const struct dvi_timing __dvi_const(dvi_timing_800x600p_60hz_dmt) = {
+	.h_sync_polarity   = true,
+	.h_front_porch     = 40,
+	.h_sync_width      = 128,
+	.h_back_porch      = 88,
+	.h_active_pixels   = 800,
+
+	.v_sync_polarity   = true,
 	.v_front_porch     = 1,
 	.v_sync_width      = 4,
 	.v_back_porch      = 23,
