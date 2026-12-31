@@ -21,7 +21,7 @@
   "text": {
     "en": {
       "excerpt": "Orion-128, a Soviet DIY home computer: five models, 8080 or Z80, disk images and an on-screen menu.",
-      "summary": "An emulator of the Orion-128, a Soviet home computer with colour graphics, based on Emu80 v4 by Viktor Pykhonin. Monitor ROMs and ROM disks are built in; everything else is loaded from the SD card.",
+      "summary": "An emulator of the Orion-128, a Soviet home computer with colour graphics, based on Emu80 v4 by Viktor Pykhonin. Monitor ROMs and the ROM disks of Monitor 2, Monitor 3.1 and DSDOS are built in; everything else is loaded from the SD card.",
       "highlights": [
         "Models: Monitor 1, 2, 3.1, Moscow / Monitor 3.2 and DSDOS / 512K.",
         "8080 at 2.5 MHz or Z80 at 5 MHz, your own monitor ROM if needed.",
@@ -34,7 +34,7 @@
     },
     "ru": {
       "excerpt": "Орион-128: пять моделей, 8080 или Z80, образы дисков и экранное меню.",
-      "summary": "Эмулятор советского домашнего компьютера Орион-128 с цветной графикой на основе Emu80 v4 Виктора Пыхонина. Мониторы и ROM-диски встроены, остальное загружается с SD-карты.",
+      "summary": "Эмулятор советского домашнего компьютера Орион-128 с цветной графикой на основе Emu80 v4 Виктора Пыхонина. Мониторы и ROM-диски Monitor 2, Monitor 3.1 и DSDOS встроены, остальное загружается с SD-карты.",
       "highlights": [
         "Модели: Monitor 1, 2, 3.1, Moscow / Monitor 3.2 и DSDOS / 512K.",
         "8080 2,5 МГц или Z80 5 МГц, при желании своё ПЗУ монитора.",
