@@ -75,8 +75,8 @@ DSDOS / 512K на обоих чипах страницы сверх встрое
 | Дискеты | `.odi` |
 | RAM-диск | `.ramdisk` |
 | Жёсткий диск (DSDOS) | `.ohi`, `.hdd`, `.img` |
-| ROM-диск для Moscow / Monitor 3.2 | `/orion/orion/27C512-Orion-512.3-ROM-DISK.2025-01-18.rom.bin` |
-| Жёсткий диск DSDOS, подключается сам | `/orion/orion/dsdos/hdd.img` |
+| ROM-диск для Moscow / Monitor 3.2 | `/orion/27C512-Orion-512.3-ROM-DISK.2025-01-18.rom.bin` |
+| Жёсткий диск DSDOS, подключается сам | `/orion/dsdos/hdd.img` |
 | Настройки | `/orion/orion.cfg` |
 
 ---

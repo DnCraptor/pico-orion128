@@ -153,9 +153,17 @@ message(STATUS "")
 add_executable(${PROJECT_NAME} ${SRC})
 set_property(SOURCE ${CMAKE_CURRENT_BINARY_DIR}/OrionRomDisks.S PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/dist/orion/Orion128_RomDisk4.rom;${CMAKE_CURRENT_SOURCE_DIR}/dist/orion/romdisk2.bin;${CMAKE_CURRENT_SOURCE_DIR}/dist/orion/dsdos/dsdos-128_s1024.bin")
-target_compile_options(${PROJECT_NAME} PRIVATE -O3 -ffunction-sections -fdata-sections)
+# Обработчики вывода видео работают из RAM: циклы в них не должны
+# превращаться в вызовы memset/memcpy из flash.
+target_compile_options(${PROJECT_NAME} PRIVATE -O3 -ffunction-sections -fdata-sections
+    -fno-tree-loop-distribute-patterns)
+if(PICO_PLATFORM MATCHES "rp2040")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE PICO_DIVIDER_IN_RAM=1 PICO_MEM_IN_RAM=1)
+endif()
 target_link_options(${PROJECT_NAME} PRIVATE -Wl,--gc-sections)
 target_compile_definitions(${PROJECT_NAME} PRIVATE ORION_SCANLINES)
+# Нехватку памяти под файл обрабатывает сама программа (new (std::nothrow))
+target_compile_definitions(${PROJECT_NAME} PRIVATE PICO_MALLOC_PANIC=0)
 
 # pull in common dependencies
 target_link_libraries(${PROJECT_NAME} PRIVATE

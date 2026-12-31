@@ -107,7 +107,7 @@ Platform::Platform(std::string, std::string name)
     // Tape hooks are addresses in the built-in monitor, not a firmware ABI.
     const bool tape = !customMonitor && (monitor1 || model == OrionModel::Monitor2 || model == OrionModel::Monitor31);
     const char* const monitors[] = {"orion/rom/m1rk.bin", "orion/rom/m2rk.bin", "orion/rom/m31rk.bin", "orion/rom/m32zrk.bin", "orion/rom/m2rk.bin"};
-    const char* const romDisks[] = {"", "orion/Orion128_RomDisk4.rom", "orion/romdisk2.bin", "orion/27C512-Orion-512.3-ROM-DISK.2025-01-18.rom.bin", "orion/dsdos/dsdos-128_s1024.bin"};
+    const char* const romDisks[] = {"", "Orion128_RomDisk4.rom", "romdisk2.bin", "27C512-Orion-512.3-ROM-DISK.2025-01-18.rom.bin", "dsdos/dsdos-128_s1024.bin"};
     unsigned modelIndex = static_cast<unsigned>(model);
     auto own = [this](auto* object, const char* suffix) {
         object->setName(getName() + "." + suffix);
@@ -194,7 +194,7 @@ Platform::Platform(std::string, std::string name)
             auto* adapter = own(new PpiAtaAdapter(), "ataAdapter");
             adapter->attachAtaDrive(ata);
             bus->ppi[2]->attachPpi8255Circuit(adapter);
-            property(m_hdd, "fileName", "orion/dsdos/hdd.img");
+            property(m_hdd, "fileName", "dsdos/hdd.img");
             bus->banks[1]->writeByte(0xBFD0, 1);
         }
     } else {

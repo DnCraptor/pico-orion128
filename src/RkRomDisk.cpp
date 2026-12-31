@@ -42,13 +42,13 @@ RkRomDisk::RkRomDisk(string romDiskName)
     }
     delete m_romDisk;
     m_romDisk = nullptr;
-    if (romDiskName == "orion/Orion128_RomDisk4.rom") {
+    if (romDiskName == "Orion128_RomDisk4.rom") {
         m_embedded = orion_romdisk2_start;
         m_fileSize = orion_romdisk2_end - orion_romdisk2_start;
-    } else if (romDiskName == "orion/romdisk2.bin") {
+    } else if (romDiskName == "romdisk2.bin") {
         m_embedded = orion_romdisk31_start;
         m_fileSize = orion_romdisk31_end - orion_romdisk31_start;
-    } else if (romDiskName == "orion/dsdos/dsdos-128_s1024.bin") {
+    } else if (romDiskName == "dsdos/dsdos-128_s1024.bin") {
         m_embedded = orion_dsdos_start;
         m_fileSize = orion_dsdos_end - orion_dsdos_start;
     }
