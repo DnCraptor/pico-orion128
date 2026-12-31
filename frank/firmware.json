@@ -1,0 +1,81 @@
+{
+  "$schema": "https://raw.githubusercontent.com/rh1tech/frank-firmware/main/schema/firmware.schema.json",
+  "schema": 1,
+  "slug": "pico-orion128",
+  "name": "Orion-128",
+  "category": "computer",
+  "authors": [
+    "DnCraptor",
+    "Viktor Pykhonin"
+  ],
+  "psram": "optional",
+  "audio": [
+    "I2S",
+    "PWM",
+    "HDMI"
+  ],
+  "screenshots": [
+    "screens/1.png",
+    "screens/2.png"
+  ],
+  "text": {
+    "en": {
+      "excerpt": "Orion-128, a Soviet DIY home computer: five models, 8080 or Z80, disk images and an on-screen menu.",
+      "summary": "An emulator of the Orion-128, a Soviet home computer with colour graphics, based on Emu80 v4 by Viktor Pykhonin. Monitor ROMs and ROM disks are built in; everything else is loaded from the SD card.",
+      "highlights": [
+        "Models: Monitor 1, 2, 3.1, Moscow / Monitor 3.2 and DSDOS / 512K.",
+        "8080 at 2.5 MHz or Z80 at 5 MHz, your own monitor ROM if needed.",
+        "Programs: .rko, .bru, .ord, .ori.",
+        "Floppy, RAM disk and hard disk images.",
+        "On-screen menu, settings are kept on the SD card.",
+        "HDMI, VGA, composite PAL/NTSC or RGB, depending on the board and the file.",
+        "PS/2 and USB keyboards."
+      ]
+    },
+    "ru": {
+      "excerpt": "Орион-128: пять моделей, 8080 или Z80, образы дисков и экранное меню.",
+      "summary": "Эмулятор советского домашнего компьютера Орион-128 с цветной графикой на основе Emu80 v4 Виктора Пыхонина. Мониторы и ROM-диски встроены, остальное загружается с SD-карты.",
+      "highlights": [
+        "Модели: Monitor 1, 2, 3.1, Moscow / Monitor 3.2 и DSDOS / 512K.",
+        "8080 2,5 МГц или Z80 5 МГц, при желании своё ПЗУ монитора.",
+        "Программы: .rko, .bru, .ord, .ori.",
+        "Образы дискет, RAM-диска и жёсткого диска.",
+        "Экранное меню, настройки хранятся на SD-карте.",
+        "HDMI, VGA, композит PAL/NTSC или RGB, смотря какая плата и какой файл.",
+        "Клавиатуры PS/2 и USB."
+      ]
+    }
+  },
+  "entries": [
+    {
+      "id": "pico-orion128",
+      "title": "Orion-128 (Murmulator)",
+      "description": "Orion-128, a Soviet DIY home computer. Five models, 8080 or Z80, programs, floppy and hard disk images from the SD card.",
+      "controls": "Alt or F12: menu, Alt+F3: load and run, Ctrl+Alt+Del: reboot.",
+      "launcher": false
+    }
+  ],
+  "files": [
+    {
+      "match": "*-orion128-*",
+      "variant": ""
+    },
+    {
+      "match": "*-TV-SOFT-PAL-*",
+      "variant": "PAL"
+    },
+    {
+      "match": "*-TV-SOFT-NTSC-*",
+      "variant": "NTSC"
+    },
+    {
+      "match": "*-TV-RGB-*",
+      "video": "RGB"
+    },
+    {
+      "match": "*-DVI640-*",
+      "video": "DVI",
+      "variant": "640x480"
+    }
+  ]
+}
