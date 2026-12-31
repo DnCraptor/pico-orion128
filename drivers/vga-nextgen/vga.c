@@ -621,7 +621,7 @@ uint32_t graphics_get_height() {
     return client_buffer_height;
 }
 uint8_t* graphics_get_frame() {
-    return graphics_buffer;
+    return (uint8_t*)graphics_buffer;
 }
 uint32_t graphics_get_font_width() {
     return 8;

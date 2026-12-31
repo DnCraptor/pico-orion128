@@ -347,6 +347,7 @@ bool MsxFileParser::getNextBlock(int& pos, int& size)
             }
             }
         }
-        return false; // this should never occur
+        break;
     }
+    return false; // this should never occur
 }

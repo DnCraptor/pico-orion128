@@ -26,7 +26,7 @@ set(PICO_BOARD "murmulator2" CACHE STRING "Board type")
 set(ORION_VIDEO "DVI" CACHE STRING "Video output: HDMI, DVI, DVI640, VGA, RGB, PAL, NTSC")
 set_property(CACHE ORION_VIDEO PROPERTY STRINGS HDMI DVI DVI640 VGA RGB PAL NTSC)
 set(CPU_MHZ 440 CACHE STRING "System clock in MHz")
-set(PORT_VERSION "0.5.2")
+set(PORT_VERSION "0.5.3")
 
 if(ORION_VIDEO STREQUAL "DVI640")
     set(CPU_MHZ 252)
@@ -35,6 +35,9 @@ elseif(ORION_VIDEO MATCHES "^(HDMI|DVI|RGB)$")
     set(CPU_MHZ 400)
 elseif(NOT ORION_VIDEO MATCHES "^(VGA|PAL|NTSC)$")
     message(FATAL_ERROR "Unknown ORION_VIDEO: ${ORION_VIDEO}")
+elseif(PICO_PLATFORM MATCHES "rp2040" AND CPU_MHZ GREATER 412)
+    # RP2040: VGA and composite video run at 400 MHz.
+    set(CPU_MHZ 400)
 endif()
 if(PICO_BOARD STREQUAL "olimex-pico-pc" AND NOT ORION_VIDEO MATCHES "^(HDMI|DVI|DVI640)$")
     message(FATAL_ERROR "${PICO_BOARD} requires ORION_VIDEO=HDMI, DVI or DVI640")
@@ -216,7 +219,6 @@ target_compile_options(${PROJECT_NAME} PUBLIC
         -Wno-error=implicit-fallthrough=
         -Wno-error=stringop-truncation
         -Wno-error=restrict
-        -w
 )
 endif ()
 

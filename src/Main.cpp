@@ -665,18 +665,29 @@ static int BUTTER_PSRAM_SIZE = -1;
 volatile uint8_t* PSRAM_DATA = (uint8_t*)0x11000000;
 uint32_t __not_in_flash_func(butter_psram_size)() {
     if (BUTTER_PSRAM_SIZE != -1) return BUTTER_PSRAM_SIZE;
-    for(register int i = MB8; i < MB16; i += 4096)
+    for(int i = MB8; i < MB16; i += 4096)
         PSRAM_DATA[i] = 16;
-    for(register int i = MB4; i < MB8; i += 4096)
+    for(int i = MB4; i < MB8; i += 4096)
         PSRAM_DATA[i] = 8;
-    for(register int i = MB1; i < MB4; i += 4096)
+    for(int i = MB1; i < MB4; i += 4096)
         PSRAM_DATA[i] = 4;
-    for(register int i = 0; i < MB1; i += 4096)
+    for(int i = 0; i < MB1; i += 4096)
         PSRAM_DATA[i] = 1;
-    register uint32_t res = PSRAM_DATA[MB16 - 4096];
-    for (register int i = MB16 - MB1; i < MB16; i += 4096) {
-        if (res != PSRAM_DATA[i])
+    uint32_t res = PSRAM_DATA[MB16 - 4096];
+    // Без микросхемы на месте PSRAM читается что попало (часто одно и то же
+    // значение по всем адресам), поэтому проверяем, что размер - один из
+    // возможных и что по адресам 0 и 1 МБ читаются разные записанные метки.
+    // Отрицательный результат запоминается: SRam спрашивает размер при каждом
+    // обращении к памяти.
+    if ((res != 4 && res != 8 && res != 16) || PSRAM_DATA[0] != 1 || PSRAM_DATA[MB1] != 4) {
+        BUTTER_PSRAM_SIZE = 0;
+        return 0;
+    }
+    for (int i = MB16 - MB1; i < MB16; i += 4096) {
+        if (res != PSRAM_DATA[i]) {
+            BUTTER_PSRAM_SIZE = 0;
             return 0;
+        }
     }
     BUTTER_PSRAM_SIZE = res << 20;
     return BUTTER_PSRAM_SIZE;
@@ -806,6 +817,13 @@ int main() {
     uint BUTTER_PSRAM_GPIO = rp2350a ? BUTTER_PSRAM_GPIO_RP2350A
                                       : BUTTER_PSRAM_GPIO_RP2350B;
     psram_init(BUTTER_PSRAM_GPIO);
+    // PSRAM необязательна. На Murmulator 1.x вывод CS (GPIO19) общий с SCK
+    // отдельной SPI PSRAM. Если микросхемы нет, вывод освобождается, а окно
+    // закрывается для записи.
+    if (!butter_psram_size()) {
+        gpio_set_function(BUTTER_PSRAM_GPIO, GPIO_FUNC_NULL);
+        hw_clear_bits(&xip_ctrl_hw->ctrl, XIP_CTRL_WRITABLE_M1_BITS);
+    }
     exception_set_exclusive_handler(HARDFAULT_EXCEPTION, sigbus);
 #else
     hw_set_bits(&vreg_and_chip_reset_hw->vreg, VREG_AND_CHIP_RESET_VREG_VSEL_BITS);
