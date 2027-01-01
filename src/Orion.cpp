@@ -403,7 +403,7 @@ bool OrionFileLoader::loadFile(const std::string& fileName, bool run)
         f_lseek(&f, bruOffset);
     }
 
-    if (fileSize < len) {
+    if (fileSize < len + 16) {
         f_close(&f);
         return false;
     }
@@ -433,12 +433,19 @@ bool OrionFileLoader::loadFile(const std::string& fileName, bool run)
             m_as->writeByte(begAddr++, v);
         }
     } else {
-        for (uint16_t addr = 0; addr < len; addr++) {
+        // Заголовок (16 байт) и файл целиком, длина округляется до 16 байт
+        int addr = 0;
+        for (; addr < len + 16; addr++) {
             uint8_t v;
             f_read(&f, &v, 1, &br);
             m_ramDisk->writeByte(addr, v);
         }
-        m_ramDisk->writeByte(len, 0xff);
+        while (addr & 0xf)
+            m_ramDisk->writeByte(addr++, 0);
+        m_ramDisk->writeByte(addr, 0xff);
+        len = (len + 15) & ~0xf;
+        m_ramDisk->writeByte(0x0a, len & 0xff);
+        m_ramDisk->writeByte(0x0b, len >> 8);
     }
 
     f_close(&f);
